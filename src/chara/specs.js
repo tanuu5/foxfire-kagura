@@ -19,6 +19,8 @@ export const SPECS = {
     props: { kagura: true },
     face: { iris: ['#4a160e', '#c2452a', '#ffb870'], lash: '#3a1a18', brow: '#b07840', marks: 'rgba(226,52,60,0.85)' },
     faceDefault: { eyes: 'open', mouth: 'smile', brows: 'normal', blush: 0.45 },
+    // 見た目 2（look.js）：金色の髪と狐の毛の陰は、くろえの茶髪の値より暖かく（黄土色にくすまないように）
+    look2: { tint: { hair: [0.84, 0.62, 0.46], fur: [0.84, 0.62, 0.46] } },
   },
   poko: {
     id: 'poko',

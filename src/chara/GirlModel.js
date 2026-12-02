@@ -11,9 +11,10 @@
 //   g.setPose('fly');  g.setFace({ eyes: 'happy', mouth: 'open' });
 //   g.update(dt, { vx, vy })      // 毎フレーム（速さで髪・しっぽ・袖がなびく）
 import * as THREE from 'three';
-import { paint, rig, prep, merge, ellipsoid, lathe, tube, warp, tAlong, profile, shell } from './geom.js';
-import { makeBones, charMaterial, charOutline } from './deform.js';
+import { paint, rig, prep, merge, ellipsoid, lathe, tube, warp, tAlong, profile, shell, cls, outlineNormals } from './geom.js';
+import { makeBones, charMaterial, charOutline, lookFaceMaterial } from './deform.js';
 import { FaceTexture, FACE } from './face.js';
+import { LOOK, MAT, look2Of } from './look.js';
 
 // 骨の番号（意味を固定する）
 export const BONE = { hairBack: 1, sideL: 2, sideR: 3, ahoge: 4, tail1: 5, tail2: 6, sleeveL: 7, sleeveR: 8, skirt: 9, earL: 10, earR: 11, ribbon: 12, bow: 13, sash: 14, legs: 15 };
@@ -43,8 +44,8 @@ function superEllipsoid(rx, ry, rz, n = 3, w = 20, h = 16) {
   });
 }
 
-/** 頭（あごが細い楕円体）。頭の中心が原点。 */
-function headGeometry() {
+/** 頭（あごが細い楕円体）。頭の中心が原点。chin：顔の前側の下半分を縦に詰める割合（見た目 2。look.js の face.chin）。 */
+function headGeometry(chin = 0) {
   const g = new THREE.SphereGeometry(1, 40, 30);
   return warp(g, (v) => {
     const ux = v.x, uy = v.y, uz = v.z;
@@ -55,6 +56,11 @@ function headGeometry() {
       x *= 1 - 0.42 * Math.pow(k, 1.5) * (0.55 + 0.45 * front);
       z *= 1 - 0.22 * k * k * (1 - front);
       y *= 1 - 0.08 * k;
+      if (chin) {
+        // あごの下（真下の z = 0 のあたり）まで詰め、耳より後ろ（うなじ）は詰めない（髪のかぶせとの間を空けない）
+        const s = Math.max(0, Math.min(1, (uz + 0.55) / 0.5));
+        y *= 1 - chin * k * k * s * s * (3 - 2 * s);
+      }
       z += 0.014 * k * front * front; // あごを少し前へ
     }
     if (uz > 0.35) z -= 0.01 * (uz - 0.35); // 顔の前を少し平らに
@@ -98,6 +104,7 @@ function strand(pts, width, { thick = 0.32, bone = 0, color, tip, seg = 18, up, 
     paint(g, color, shade ? (x, y, z) => shade(base(x, y, z), x, y, z, along(x, y, z)) : tip ? base : null);
   }
   rig(g, bone, (x, y, z) => tRange[0] + (tRange[1] - tRange[0]) * along(x, y, z));
+  cls(g, MAT.hair);
   return g;
 }
 
@@ -107,8 +114,8 @@ function mixColor(a, b, t) { return '#' + _ca.set(a).lerp(_cb.set(b), Math.max(0
 /** 髪のかぶせの地の色（根元ほど濃い）。後ろ髪の根元もこの色になじませる。 */
 function capColor(H, y) { return mixColor(H.root || H.color, H.color, (0.15 - y) * 4); }
 
-/** 頭の上の髪のかぶせ（前は生え際、横はこめかみ、後ろはうなじまで）。 */
-function hairCap(spec) {
+/** 頭の上の髪のかぶせ（前は生え際、横はこめかみ、後ろはうなじまで）。look：見た目の版（2 では塗った輪の代わりに、シェーダーのつやを出す）。 */
+function hairCap(spec, look = 1) {
   const H = spec.hair;
   const g = new THREE.BufferGeometry();
   const W = 48, R = 22;
@@ -143,9 +150,14 @@ function hairCap(spec) {
   const clamp01 = (v) => Math.max(0, Math.min(1, v));
   paint(c, H.color, (x, y, z) => {
     const base = capColor(H, y);
+    if (look === 2) return base;
     const w = clamp01(1 - Math.abs(y - 0.088) / 0.02) * clamp01((z + 0.01) / 0.07);
     return w > 0 ? mixColor(base, ring, w * 0.85) : base;
   });
+  // つや（見た目 2）はかぶせには出さない（u = 0.5：房の端と同じ扱い）。かぶせは房のすき間に見える地なので、
+  // 角度で切った葉を出すと、上から見たときに房の根元の葉と重なって、ぎざぎざの輪になった
+  c.attributes.uv.array.fill(0.5);
+  cls(c, MAT.hair);
   return c;
 }
 
@@ -331,6 +343,8 @@ function ears(spec) {
     const tipY = base.y + (E.type === 'rabbit' ? 0.25 : E.type === 'fox' ? 0.1 : 0.06);
     paint(outer, E.color, E.tip ? (x, y) => (y > tipY ? E.tip : E.color) : null);
     paint(inner, E.inner);
+    cls(outer, MAT.fur);
+    cls(inner, MAT.skin);
     const tf = (x, y) => Math.max(0, (y - base.y) / (E.type === 'rabbit' ? 0.3 : 0.12));
     rig(outer, bone, tf);
     rig(inner, bone, tf);
@@ -367,6 +381,7 @@ function tails(spec) {
       prep(g);
       paint(g, T.color);
       rig(g, bone, () => 0.5);
+      cls(g, MAT.fur);
       return g;
     }
     const g = tube(pts, rad, { flat: 1, up: V(0, 1, 0), seg: 28, rad: 14, bulge });
@@ -380,6 +395,7 @@ function tails(spec) {
       return T.color;
     });
     rig(g, bone, along);
+    cls(g, MAT.fur);
     return g;
   };
   if (T.type === 'cat2') {
@@ -454,11 +470,11 @@ function arm(spec, s) {
   // 手
   const hand = ellipsoid(0.022, 0.032, 0.017, 12, 10);
   hand.translate(0, -0.29, 0.082);
-  out.push(paint(prep(hand), skin));
+  out.push(cls(paint(prep(hand), skin), MAT.skin));
   const thumb = ellipsoid(0.009, 0.018, 0.009, 8, 6);
   thumb.rotateZ(s * 0.6);
   thumb.translate(s * -0.017, -0.28, 0.09);
-  out.push(paint(prep(thumb), skin));
+  out.push(cls(paint(prep(thumb), skin), MAT.skin));
   // 袖
   const style = O.sleeve || 'wide';
   if (style === 'wide') {
@@ -552,10 +568,10 @@ function lower(spec) {
     const x = s * 0.055;
     const leg = tube([V(x, 0.02, 0), V(x * 1.02, -0.25, 0.005), V(x * 1.04, -0.53, 0.0)], (t) => profile([[0, 0.044], [0.45, 0.04], [0.62, 0.034], [0.8, 0.036], [1, 0.024]], t), { seg: 14, rad: 12 });
     const sockTop = O.sock ? -0.25 : -0.5;
-    out.push(rig(paint(prep(leg), spec.skin, O.sock ? (px, py) => (py < sockTop ? O.sock : null) : null), BONE.legs, (px, py) => Math.max(0, Math.min(1, -py / 0.56))));
+    out.push(cls(rig(paint(prep(leg), spec.skin, O.sock ? (px, py) => (py < sockTop ? O.sock : null) : null), BONE.legs, (px, py) => Math.max(0, Math.min(1, -py / 0.56))), (px, py) => (O.sock && py < sockTop ? MAT.cloth : MAT.skin)));
     const foot = superEllipsoid(0.026, 0.02, 0.05, 3);
     foot.translate(x * 1.04, -0.565, 0.018);
-    out.push(rig(paint(prep(foot), O.sock || spec.skin), BONE.legs, () => 1));
+    out.push(cls(rig(paint(prep(foot), O.sock || spec.skin), BONE.legs, () => 1), O.sock ? MAT.cloth : MAT.skin));
     if (O.sandal) {
       const sole = superEllipsoid(0.03, 0.008, 0.058, 4);
       sole.translate(x * 1.04, -0.588, 0.018);
@@ -685,27 +701,36 @@ function backProps(spec) {
 }
 
 export class GirlModel {
-  constructor(spec, { outline = 0.55, faceSize } = {}) {
+  /** o.look：見た目の版（1 / 2。省略時は look.js の LOOK＝URL の ?look=）。 */
+  constructor(spec, { outline = 0.55, faceSize, look = LOOK } = {}) {
     this.spec = spec;
+    this.look = look;
     this.bones = makeBones();
-    this.mat = charMaterial(this.bones, { rim: spec.rim ?? 0.5, rimColor: spec.rimColor ?? 0xffe8d0 });
-    this.outlineMat = charOutline(this.bones, { color: spec.line ?? 0x2b1d22, width: outline });
-    this.face = new FaceTexture(spec.face);
+    // 見た目 2 の上書き（spec.look2）。つやの色は、書いていなければ白へ寄せる（毛先の色では、明るい髪に溶けて見えない）
+    const look2 = spec.look2;
+    // 顔の縦の割り振り（見た目 2 だけ。look.js の face）：あごを詰め、口を少し下げ、詰めた分だけ頭を下げる
+    const F = look === 2 ? look2Of(look2).face : { chin: 0, mouthY: undefined, drop: 0 };
+    this.headY = D.headY - (F.drop || 0);
+    this.mat = charMaterial(this.bones, { rim: spec.rim ?? 0.5, rimColor: spec.rimColor ?? 0xffe8d0, look, look2 });
+    this.outlineMat = charOutline(this.bones, { color: spec.line ?? 0x2b1d22, width: outline, look, look2 });
+    this.face = new FaceTexture(spec.face, { mouthY: F.mouthY });
     this.faceMat = new THREE.MeshToonMaterial({ map: this.face.texture, transparent: true, alphaTest: 0.02, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, gradientMap: null });
     this.faceMat.name = 'face';
+    if (look === 2) lookFaceMaterial(this.faceMat, { look2 });
 
     const root = (this.root = new THREE.Group());
     root.name = spec.id || 'girl';
     // 群れ
     const hips = (this.hips = new THREE.Group()); hips.name = 'hips'; hips.position.y = D.hipY; root.add(hips);
     const chest = (this.chest = new THREE.Group()); chest.name = 'chest'; chest.position.y = D.waistY - D.hipY; hips.add(chest);
-    const head = (this.head = new THREE.Group()); head.name = 'head'; head.position.y = D.headY - D.waistY; chest.add(head);
+    const head = (this.head = new THREE.Group()); head.name = 'head'; head.position.y = this.headY - D.waistY; chest.add(head);
     this.armL = new THREE.Group(); this.armL.name = 'armL'; this.armL.position.set(D.shoulderX, D.shoulderY - D.waistY, 0); chest.add(this.armL);
     this.armR = new THREE.Group(); this.armR.name = 'armR'; this.armR.position.set(-D.shoulderX, D.shoulderY - D.waistY, 0); chest.add(this.armR);
 
     const add = (group, geos, name) => {
       const g = merge(geos.flat());
       if (!g) return null;
+      if (look === 2) outlineNormals(g);
       const m = new THREE.Mesh(g, this.mat);
       m.name = name;
       group.add(m);
@@ -716,10 +741,11 @@ export class GirlModel {
       return m;
     };
     // 頭
-    const hg = headGeometry();
+    const hg = headGeometry(F.chin || 0);
     const neck = new THREE.CylinderGeometry(0.031, 0.035, 0.12, 12);
     neck.translate(0, -0.15, -0.005);
-    add(head, [paint(prep(hg.clone()), spec.skin), paint(prep(neck), spec.skin), hairCap(spec), ...hairStrands(spec), ...hairTie(spec), ...ears(spec), ...headProps(spec)], 'headMesh');
+    // 顔の肌は「顔」、首は「影」（あごの下は影の色。見た目 2 で効く）
+    add(head, [cls(paint(prep(hg.clone()), spec.skin), MAT.face), cls(paint(prep(neck), spec.skin), MAT.shade), hairCap(spec, look), ...hairStrands(spec), ...hairTie(spec), ...ears(spec), ...headProps(spec)], 'headMesh');
     const fm = new THREE.Mesh(faceGeometry(hg), this.faceMat);
     fm.name = 'face';
     fm.renderOrder = 1;
@@ -818,7 +844,7 @@ export class GirlModel {
     this.head.rotation.y = pose === 'portrait' ? Math.sin(t * 0.7) * 0.05 : 0;
     // 頭は首の付け根（襟の中）を中心に回す。頭の中心で回すと、首の下が襟から外へずれて、首と胴が離れて見える
     _d.copy(NECK_BASE).applyEuler(this.head.rotation);
-    this.head.position.set(0, D.headY - D.waistY, 0).add(NECK_BASE).sub(_d);
+    this.head.position.set(0, this.headY - D.waistY, 0).add(NECK_BASE).sub(_d);
     // 腕
     let aL = [0.1, 0, 0.12], aR = [0.1, 0, -0.12];
     // 飛ぶとき：腕を少し広げ、袖の広い面が後ろ（カメラ）から見えるようにひねる

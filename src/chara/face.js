@@ -11,8 +11,10 @@ const X = (x) => S / 2 + x * K;
 const Y = (y) => S / 2 - (y - FACE.cy) * K; // y は頭の中心からの高さ（m）
 
 export class FaceTexture {
-  constructor(spec) {
+  /** layout：顔の割り振りの上書き（mouthY：口の高さ。頭のローカル m、既定 -0.072）。 */
+  constructor(spec, layout = {}) {
     this.spec = spec;
+    this.mouthY = layout.mouthY ?? -0.072;
     this.canvas = document.createElement('canvas');
     this.canvas.width = this.canvas.height = S;
     this.ctx = this.canvas.getContext('2d');
@@ -196,7 +198,7 @@ export class FaceTexture {
 
   mouth() {
     const s = this.state, F = this.spec, c = this.ctx;
-    const mx = X(0), my = Y(-0.072);
+    const mx = X(0), my = Y(this.mouthY);
     const ink = F.mouthInk || '#6a2f35';
     c.lineCap = 'round';
     c.lineJoin = 'round';

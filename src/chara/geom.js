@@ -47,15 +47,53 @@ export function rig(geo, bone = 0, tFn = null) {
   return geo;
 }
 
-/** まとめる前に、属性をそろえる（index なし・position/normal/color/aBone/aT だけ）。 */
+/** 塗りの種類（aMat。look.js の MAT）を付ける。k は数か、fn(x, y, z) → 数（場所で分ける）。 */
+export function cls(geo, k) {
+  const pos = geo.attributes.position;
+  const n = pos.count;
+  const a = new Float32Array(n);
+  for (let i = 0; i < n; i++) a[i] = typeof k === 'function' ? k(pos.getX(i), pos.getY(i), pos.getZ(i)) : k;
+  geo.setAttribute('aMat', new THREE.BufferAttribute(a, 1));
+  return geo;
+}
+
+/** まとめる前に、属性をそろえる（index なし・position/normal/color/aBone/aT/uv/aMat だけ）。 */
 export function prep(geo, color = 0xffffff, bone = 0, tFn = null) {
   let g = geo.index ? geo.toNonIndexed() : geo;
-  for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'color', 'aBone', 'aT', 'uv'].includes(k)) g.deleteAttribute(k);
+  for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'color', 'aBone', 'aT', 'uv', 'aMat'].includes(k)) g.deleteAttribute(k);
   if (!g.attributes.normal) g.computeVertexNormals();
   if (!g.attributes.color) paint(g, color);
   if (!g.attributes.aBone) rig(g, bone, tFn);
   if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+  if (!g.attributes.aMat) cls(g, 0);
   return g;
+}
+
+/**
+ * 輪郭線を太らせる向き（aOutN）：同じ位置にある頂点の法線をならしたもの。
+ * 房の先のふた・継ぎ目では、同じ位置の頂点が別々の法線を持つので、そのまま太らせると殻が裂けて、点や短い線が出る。
+ */
+export function outlineNormals(geo, q = 1e-4) {
+  const p = geo.attributes.position, nm = geo.attributes.normal, cnt = p.count;
+  const inv = 1 / q;
+  const acc = new Map();
+  const keys = new Array(cnt);
+  for (let i = 0; i < cnt; i++) {
+    const k = Math.round(p.getX(i) * inv) + ',' + Math.round(p.getY(i) * inv) + ',' + Math.round(p.getZ(i) * inv);
+    keys[i] = k;
+    let a = acc.get(k);
+    if (!a) { a = [0, 0, 0]; acc.set(k, a); }
+    a[0] += nm.getX(i); a[1] += nm.getY(i); a[2] += nm.getZ(i);
+  }
+  const out = new Float32Array(cnt * 3);
+  for (let i = 0; i < cnt; i++) {
+    const a = acc.get(keys[i]);
+    const l = Math.hypot(a[0], a[1], a[2]);
+    if (l > 1e-6) { out[i * 3] = a[0] / l; out[i * 3 + 1] = a[1] / l; out[i * 3 + 2] = a[2] / l; }
+    else { out[i * 3] = nm.getX(i); out[i * 3 + 1] = nm.getY(i); out[i * 3 + 2] = nm.getZ(i); }
+  }
+  geo.setAttribute('aOutN', new THREE.BufferAttribute(out, 3));
+  return geo;
 }
 
 /** いくつもの形を 1 つに。 */
@@ -118,11 +156,15 @@ export function tube(pts, radius, { flat = 1, up = new THREE.Vector3(0, 0, 1), s
   };
   const rings = [];
   for (let i = 0; i <= seg; i++) rings.push(ring(i));
-  const pos = [], nor = [];
-  const tri = (a, b, c) => { for (const [p, n] of [a, b, c]) { pos.push(p.x, p.y, p.z); nor.push(n.x, n.y, n.z); } };
+  // UV：u は断面をひと回り（0 と 0.5 が平たい房の両端、0〜0.5 が外（N の向き）の面で 0.25 がまん中）、v は根元 0 → 先 1。
+  // 髪のつや（見た目 2）が、房のまん中だけに帯を出すのに使う。ふたは u = 0.75（内側の面と同じ扱い）
+  const pos = [], nor = [], uvs = [];
+  const tri = (a, b, c) => { for (const [p, n, u, v] of [a, b, c]) { pos.push(p.x, p.y, p.z); nor.push(n.x, n.y, n.z); uvs.push(u, v); } };
   for (let i = 0; i < seg; i++) {
+    const v0 = i / seg, v1 = (i + 1) / seg;
     for (let k = 0; k < rad; k++) {
-      const a = rings[i][k], b = rings[i][(k + 1) % rad], c = rings[i + 1][k], d = rings[i + 1][(k + 1) % rad];
+      const k1 = (k + 1) % rad, u0 = k / rad, u1 = (k + 1) / rad;
+      const a = [...rings[i][k], u0, v0], b = [...rings[i][k1], u1, v0], c = [...rings[i + 1][k], u0, v1], d = [...rings[i + 1][k1], u1, v1];
       tri(a, c, b); tri(b, c, d);
     }
   }
@@ -130,10 +172,11 @@ export function tube(pts, radius, { flat = 1, up = new THREE.Vector3(0, 0, 1), s
     for (const [i, dir] of [[0, -1], [seg, 1]]) {
       const cen = P[i];
       const n = T[i].clone().multiplyScalar(dir);
-      const cv = [cen, n];
+      const v = i / seg;
+      const cv = [cen, n, 0.75, v];
       for (let k = 0; k < rad; k++) {
         const a = rings[i][k], b = rings[i][(k + 1) % rad];
-        const A = [a[0], n], Bv = [b[0], n];
+        const A = [a[0], n, 0.75, v], Bv = [b[0], n, 0.75, v];
         if (dir < 0) tri(cv, Bv, A); else tri(cv, A, Bv);
       }
     }
@@ -141,6 +184,7 @@ export function tube(pts, radius, { flat = 1, up = new THREE.Vector3(0, 0, 1), s
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   g.userData.curve = curve;
   return g;
 }

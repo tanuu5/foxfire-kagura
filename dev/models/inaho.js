@@ -12,6 +12,7 @@ export function girlAdapter(id, title) {
         model: g,
         update(dt, ctx) {
           const p = ctx.params || {};
+          g.root.rotation.y = p.turn || 0;
           g.setPose(p.pose || 'stand');
           if (p.face) g.setFace(p.face);
           g.setTalking(!!p.talk);
@@ -23,6 +24,8 @@ export function girlAdapter(id, title) {
     modes: {
       stand: { pose: 'stand', face: { eyes: 'open', mouth: 'smile' } },
       fly: { pose: 'fly', vy: 4 },
+      // ゲーム中の自機と同じ向き：体を回して背中をカメラ（と光）へ向ける。view は playerGame で
+      flyGame: { pose: 'fly', vy: 2, turn: Math.PI },
       flyLeft: { pose: 'fly', vx: -4, vy: 2 },
       float: { pose: 'float' },
       cast: { pose: 'cast', face: { eyes: 'angry', mouth: 'open', brows: 'angry' } },
@@ -38,8 +41,12 @@ export function girlAdapter(id, title) {
       // 下から見上げた頭（耳の付け根・首まわりの確認用）
       headLow: { pos: [0.45, 0.98, 0.62], target: [0, 1.2, 0], fov: 32 },
       headSide: { pos: [1.0, 1.32, 0.35], target: [0, 1.2, 0], fov: 25 },
+      // 正面の頭から襟まで（あごの長さ・首の見え方の確認用。頭の高さが変わっても、あごと襟が入る）
+      headNeck: { pos: [0, 1.12, 0.95], target: [0, 1.1, 0], fov: 24 },
       // ゲーム中の自機と同じ角度（後ろ上から見下ろす）
       playerCam: { pos: [0, 1.75, -1.3], target: [0, 1.05, 0], fov: 25 },
+      // mode flyGame（体を回してある）と組み合わせる：光はゲームと同じく、カメラの側から当たる
+      playerGame: { pos: [0, 1.75, 1.3], target: [0, 1.05, 0], fov: 25 },
       playerHead: { pos: [0, 1.5, -0.75], target: [0, 1.15, 0], fov: 25 },
       crown: { pos: [0, 1.95, -0.3], target: [0, 1.2, 0.03], fov: 25 },
       // 腕と袖（袖口から手が出ているか）
