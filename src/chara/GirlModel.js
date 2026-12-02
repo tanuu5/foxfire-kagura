@@ -44,8 +44,11 @@ function superEllipsoid(rx, ry, rz, n = 3, w = 20, h = 16) {
   });
 }
 
-/** 頭（あごが細い楕円体）。頭の中心が原点。chin：顔の前側の下半分を縦に詰める割合（見た目 2。look.js の face.chin）。 */
-function headGeometry(chin = 0) {
+/**
+ * 頭（あごが細い楕円体）。頭の中心が原点。見た目 2 の顔の形（look.js の face）：
+ *   chin：顔の前側の下半分を縦に詰める割合、slim：ほおからあごの横幅を絞る割合（目の高さは絞らない）
+ */
+function headGeometry(chin = 0, slim = 0) {
   const g = new THREE.SphereGeometry(1, 40, 30);
   return warp(g, (v) => {
     const ux = v.x, uy = v.y, uz = v.z;
@@ -56,10 +59,14 @@ function headGeometry(chin = 0) {
       x *= 1 - 0.42 * Math.pow(k, 1.5) * (0.55 + 0.45 * front);
       z *= 1 - 0.22 * k * k * (1 - front);
       y *= 1 - 0.08 * k;
-      if (chin) {
-        // あごの下（真下の z = 0 のあたり）まで詰め、耳より後ろ（うなじ）は詰めない（髪のかぶせとの間を空けない）
-        const s = Math.max(0, Math.min(1, (uz + 0.55) / 0.5));
-        y *= 1 - chin * k * k * s * s * (3 - 2 * s);
+      // あごの下（真下の z = 0 のあたり）まで効かせ、耳より後ろ（うなじ）には効かせない（髪のかぶせとの間を空けない）
+      const s0 = Math.max(0, Math.min(1, (uz + 0.55) / 0.5));
+      const sf = s0 * s0 * (3 - 2 * s0);
+      if (chin) y *= 1 - chin * k * k * sf;
+      if (slim) {
+        // 目の下（k ≈ 0.12）から絞り始め、あご（k ≈ 0.75）でいっぱいに。目の外側の絵が顔の横へ回り込まないよう、目の高さは触らない
+        const t0 = Math.max(0, Math.min(1, (k - 0.12) / 0.63));
+        x *= 1 - slim * t0 * t0 * (3 - 2 * t0) * sf;
       }
       z += 0.014 * k * front * front; // あごを少し前へ
     }
@@ -741,7 +748,7 @@ export class GirlModel {
       return m;
     };
     // 頭
-    const hg = headGeometry(F.chin || 0);
+    const hg = headGeometry(F.chin || 0, F.slim || 0);
     const neck = new THREE.CylinderGeometry(0.031, 0.035, 0.12, 12);
     neck.translate(0, -0.15, -0.005);
     // 顔の肌は「顔」、首は「影」（あごの下は影の色。見た目 2 で効く）
