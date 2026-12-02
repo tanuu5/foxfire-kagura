@@ -74,7 +74,7 @@ export const SPECS = {
       gain: 0.96,
       tint: { hair: [0.74, 0.74, 0.9], fur: [0.76, 0.74, 0.9], cloth: [0.8, 0.78, 0.92] },
       shine: { mix: 0.9 },
-      line: { mul: [0.3, 0.28, 0.38] },
+      line: { mul: [0.18, 0.17, 0.25] },
     },
   },
 };
