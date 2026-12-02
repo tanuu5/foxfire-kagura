@@ -2,7 +2,8 @@
 //   Clawd のデザインと、このファイル・clawdActors.js は MIT License の対象外です（LICENSE の「例外」を参照）。
 //   Clawd is the mascot of Anthropic's Claude Code. This file is an unofficial fan rendition and is not covered by the MIT License (see LICENSE).
 // Clawd（ドット絵の四角いカニ）の 3D モデル。箱だけで組む。単位は元の SVG（150 × 110）の 1 = 1。
-// 原点は胴体の中心、+Y が上、+Z が正面（目のある面）。胴体 86 × 66、奥行き 60。
+// 原点は胴体の中心、+Y が上、+Z が正面（目のある面）。胴体 86 × 66、奥行き 60（見た目 1）。
+// 見た目 2（look.js の LOOK = 2、URL の ?look=2）では、形を下の DIMS2 にする（胴 86 × 64.5、奥行き 32、脚は 1 列 4 本）。
 //
 //   const c = new ClawdModel();            // { mini: true } で道中の小さな子分（表情なし・後ろの脚なし）
 //   scene.add(c.root);
@@ -15,16 +16,41 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { toon, setFlash, outlineMaterial } from './toon.js';
+import { LOOK } from './look.js';
 
 export const CLAWD_COLOR = 0xc67d5f;
 const EYE_COLOR = 0x141414;
 const OUTLINE = 0x3a1810;
 
-// 寸法（SVG の座標から：X = svgX − 75、Y = 41 − svgY）
-const BODY = { w: 86, h: 66, d: 60 };
-const EYE = { s: 13, x: 19, y: 12.5 };             // 目：13 × 13、中心は (±19, 12.5)
-const ARM = { w: 24, h: 22, d: 22, x: 39, y: -5 };   // 肩（回す軸）は胴体の中の x = ±39
-const LEG = { w: 11, h: 28, d: 11, y: -41, xs: [-37.5, -16.5, 16.5, 37.5], zs: [16, -16] }; // 上の 6 は胴体に埋める（上げても隙間が出ない）
+// 寸法（見た目 1）：元の SVG の座標から（X = svgX − 75、Y = 41 − svgY）
+const DIMS1 = {
+  BODY: { w: 86, h: 66, d: 60 },
+  EYE: { s: 13, x: 19, y: 12.5 },             // 目：13 × 13、中心は (±19, 12.5)
+  ARM: { w: 24, h: 22, d: 22, x: 39, y: -5 },   // 肩（回す軸）は胴体の中の x = ±39
+  LEG: { w: 11, h: 28, d: 11, y: -41, xs: [-37.5, -16.5, 16.5, 37.5], zs: [16, -16] }, // 上の 6 は胴体に埋める（上げても隙間が出ない）
+  BROW: { w: 14, h: 3.2, dy: 11, dyUp: 14 },  // 眉：目の中心（EYE.y）から上へ dy（up のときは dyUp）
+  // 見た目 1 のボスは、目を胴の高さのまん中（y = 0）に置いている（EYE.y が効くのは、子分の目と眉だけ）
+  eyeAtY: false,
+  closed: null,
+};
+
+// 寸法（見た目 2）：公式の Clawd の絵（Claude デスクトップアプリのインストール画面の動画、ゲーム Clawd Quest）をできるだけ集めて
+// 寸法を推し量った、非公式の描き起こし（3D キャラの拠点の「公式Clawd」の spec.py。単位はマス）に合わせる。
+//   胴：幅 8・高さ 6・奥行き 3。腕：胴の横へ 2・高さ 2（胴の高さのまん中）・奥行き 2。
+//   脚：幅 1・長さ 2・奥行き 1、胴の 0・2・5・7 マス目に、奥行きのまん中で 1 列 4 本（見た目 1 は前後 2 列の 8 本）。
+//   目：1 × 1、上から 2 段目、左右から 2 マス目。閉じた目は幅 1.5・高さ 0.5（目の下の段にそろえ、胴のまん中の側へ伸びる）。
+// この作品での大きさは変えない：胴の幅 86 を 8 マスにする（1 マス = 10.75。高さは 66 → 64.5、奥行きは 60 → 32.25 で細くなる）
+const U = 86 / 8;
+const DIMS2 = {
+  BODY: { w: 8 * U, h: 6 * U, d: 3 * U },
+  EYE: { s: U, x: 2.5 * U, y: 1.5 * U },
+  ARM: { w: 2.5 * U, h: 2 * U, d: 2 * U, x: 3.5 * U, y: 0 },   // 軸は胴の側面から 0.5 マス内側（上げても付け根にすき間が出ない）
+  LEG: { w: U, h: 2 * U + 6, d: U, y: -4 * U + 3, xs: [-3.5 * U, -1.5 * U, 1.5 * U, 3.5 * U], zs: [0] }, // 上の 6 は胴に埋める
+  // 眉は胴の上の縁（3 マス）からはみ出さない高さに（考え中は目ごと 3 上を見るので、そのときでも収まるように）
+  BROW: { w: 1.2 * U, h: 0.3 * U, dy: 0.85 * U, dyUp: 0.95 * U },
+  eyeAtY: true,
+  closed: { w: 1.5 * U, h: 0.5 * U },
+};
 
 // 目の形（5 × 5 のドット。上の行から）。1 ドット = 13 / 5
 const EYES = {
@@ -60,32 +86,43 @@ function pixels(rows, size, depth) {
   return g;
 }
 
-// 形は全員で使い回す（作るのは 1 回だけ）
-let G = null;
-function shapes() {
-  if (G) return G;
+// 形は全員で使い回す（寸法ごとに作るのは 1 回だけ）
+const CACHE = new Map();
+function shapes(D) {
+  if (CACHE.has(D)) return CACHE.get(D);
+  const { BODY, EYE, ARM, LEG, BROW } = D;
   const body = box(BODY.w, BODY.h, BODY.d);
   const arm = (s) => box(ARM.w, ARM.h, ARM.d, s * ARM.w / 2, 0, 0);
   const legs = (idx, rows) => mergeGeometries(idx.flatMap((k) => rows.map((z) => box(LEG.w, LEG.h, LEG.d, LEG.xs[k], LEG.y, z))));
-  G = {
+  const G = {
     body, bodyHull: hull(body),
     armL: arm(-1), armR: arm(1),
     legsA: legs([0, 2], LEG.zs), legsB: legs([1, 3], LEG.zs),
     legsAmini: legs([0, 2], [0]), legsBmini: legs([1, 3], [0]),
     eyes: Object.fromEntries(Object.entries(EYES).map(([k, rows]) => [k, pixels(rows, EYE.s, 2)])),
     eyePair: mergeGeometries([box(EYE.s, EYE.s, 2, -EYE.x, EYE.y, 0), box(EYE.s, EYE.s, 2, EYE.x, EYE.y, 0)]),
-    brow: box(14, 3.2, 2),
+    brow: box(BROW.w, BROW.h, 2),
   };
+  if (D.closed) {
+    // 閉じた目（見た目 2）：目の下の段にそろえ、胴のまん中の側へ伸ばす（左の目は +x、右の目は -x へ）
+    const inward = (D.closed.w - EYE.s) / 2, dy = -(EYE.s - D.closed.h) / 2;
+    G.closedL = box(D.closed.w, D.closed.h, 2, inward, dy, 0);
+    G.closedR = box(D.closed.w, D.closed.h, 2, -inward, dy, 0);
+  }
   G.armLHull = hull(G.armL); G.armRHull = hull(G.armR);
   for (const k of ['legsA', 'legsB', 'legsAmini', 'legsBmini']) G[k + 'Hull'] = hull(G[k]);
+  CACHE.set(D, G);
   return G;
 }
 
 const raise = (o, k, dt) => o + (k - o) * (1 - Math.exp(-dt * 12));
 
 export class ClawdModel {
-  constructor({ mini = false, outline = 0.6, color = CLAWD_COLOR } = {}) {
-    const S = shapes();
+  /** o.look：見た目の版（1 / 2。省略時は look.js の LOOK＝URL の ?look=）。 */
+  constructor({ mini = false, outline = 0.6, color = CLAWD_COLOR, look = LOOK } = {}) {
+    const D = (this.D = look === 2 ? DIMS2 : DIMS1);
+    const { BODY, EYE, ARM } = D;
+    const S = shapes(D);
     this.mini = mini;
     this.base = new THREE.Color(color);
     this.mat = toon(color, { shared: false, rim: 0.32, rimColor: 0xffe2c8 });
@@ -132,8 +169,8 @@ export class ClawdModel {
       // 表情ごとの形を持っておき、見せるものだけを出す
       this.eyeL = this.makeEye(S, -EYE.x, 'L');
       this.eyeR = this.makeEye(S, EYE.x, 'R');
-      this.browL = new THREE.Mesh(S.brow, this.eyeMat); this.browL.position.set(-EYE.x, EYE.y + 12, 0);
-      this.browR = new THREE.Mesh(S.brow, this.eyeMat); this.browR.position.set(EYE.x, EYE.y + 12, 0);
+      this.browL = new THREE.Mesh(S.brow, this.eyeMat); this.browL.position.set(-EYE.x, EYE.y + D.BROW.dy, 0);
+      this.browR = new THREE.Mesh(S.brow, this.eyeMat); this.browR.position.set(EYE.x, EYE.y + D.BROW.dy, 0);
       this.browL.visible = this.browR.visible = false;
       this.eyes.add(this.browL, this.browR);
     }
@@ -153,8 +190,10 @@ export class ClawdModel {
     const g = new THREE.Group();
     g.position.x = x;
     g.userData.shapes = {};
-    for (const [k, geo] of Object.entries(S.eyes)) {
+    for (const [k, geo0] of Object.entries(S.eyes)) {
       if ((k === 'dizzyL' && side === 'R') || (k === 'dizzyR' && side === 'L')) continue;
+      // 閉じた目は、見た目 2 では左右で形が違う（内側へ伸びる）
+      const geo = k === 'closed' && S.closedL ? (side === 'L' ? S.closedL : S.closedR) : geo0;
       const m = new THREE.Mesh(geo, this.eyeMat);
       m.name = 'eye' + side + '-' + k;
       m.visible = k === 'open';
@@ -230,7 +269,8 @@ export class ClawdModel {
     this.showEye(this.eyeR, shape);
     // 考え中は上を見る
     this.lookY = raise(this.lookY, pose === 'think' ? 3 : 0, dt);
-    this.eyeL.position.y = this.eyeR.position.y = this.lookY;
+    const D = this.D;
+    this.eyeL.position.y = this.eyeR.position.y = (D.eyeAtY ? D.EYE.y : 0) + this.lookY;
     const brows = eyes === 'dizzy' ? 'normal' : f.brows === 'normal' && (f.eyes === 'angry' || f.eyes === 'sad') ? f.eyes : f.brows;
     const show = brows === 'angry' || brows === 'sad' || brows === 'up';
     this.browL.visible = this.browR.visible = show;
@@ -239,7 +279,7 @@ export class ClawdModel {
       const a = brows === 'angry' ? -0.38 : brows === 'sad' ? 0.32 : 0;
       this.browL.rotation.z = a;
       this.browR.rotation.z = -a;
-      this.browL.position.y = this.browR.position.y = EYE.y + (brows === 'up' ? 14 : 11) + this.lookY;
+      this.browL.position.y = this.browR.position.y = D.EYE.y + (brows === 'up' ? D.BROW.dyUp : D.BROW.dy) + this.lookY;
     }
   }
 

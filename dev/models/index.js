@@ -5,6 +5,8 @@ export default {
   poko: () => import('./poko.js'),
   suzu: () => import('./suzu.js'),
   tsukuyo: () => import('./tsukuyo.js'),
+  clawd: () => import('./clawd.js'),
+  clawdMini: () => import('./clawdMini.js'),
   enemies: () => import('./enemies.js'),
   example: () => import('./example.js'),
 };
