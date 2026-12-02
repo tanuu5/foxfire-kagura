@@ -8,11 +8,11 @@
 //      ・後ろから来る光は、ふちだけを照らす
 //      ・髪のつや：房の流れと「目と上の間の向き」が直角になる所に出る帯（Kajiya-Kay）を、房のまん中だけに絞る（葉の形）
 //      ・輪郭線：塗りの色に寄せた色（色トレス）。同じ位置の頂点の法線をならした向きへ太らせる（毛先で殻が裂けない）
-// URL の ?look=2 で 2 に、?look=1 で 1 にする。試作のあいだの既定は 1（公開している見た目のまま）。
+// 既定は 2（v1.3.0 から）。URL に ?look=1 を付けると、v1.2 までの見た目に戻せる（見比べ用）。
 import * as THREE from 'three';
 
 const q = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('look') : null;
-export const LOOK = q === '2' || q === 'v2' ? 2 : 1;
+export const LOOK = q === '1' || q === 'v1' ? 1 : 2;
 
 /** 塗りの種類（頂点の aMat）。見た目 2 で、陰の色み・明るい側に入るしきい値・つやを選ぶ。 */
 export const MAT = { cloth: 0, skin: 1, hair: 2, face: 3, shade: 4, fur: 5 };
