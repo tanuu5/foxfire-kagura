@@ -48,6 +48,9 @@ export const SPECS = {
     props: { bell: '#ffcc3a', bellCord: '#d8304a' },
     face: { iris: ['#4a3a08', '#d8a018', '#fff07a'], slit: true, lash: '#1a1220', brow: '#2c2436', fang: true, pupil: 'rgba(20,14,10,0.95)' },
     faceDefault: { eyes: 'half', mouth: 'cat', brows: 'normal', blush: 0.3 },
+    // 見た目 2：黒紫の髪と毛の陰は紫を残す（標準の値だと茶色がかった黒になる）。着物の陰も少し冷たく。
+    // つやは白へ寄せると灰色の帯に見えたので、藤色へ寄せる
+    look2: { tint: { hair: [0.62, 0.56, 0.8], fur: [0.62, 0.56, 0.8], cloth: [0.76, 0.68, 0.86] }, shine: { color: '#b4a2e8', mix: 0.42 } },
   },
   tsukuyo: {
     id: 'tsukuyo',
@@ -62,5 +65,16 @@ export const SPECS = {
     props: { crescent: true, sash: '#ffe0f2', kine: true },
     face: { iris: ['#4a0a1a', '#d8283a', '#ff9aa8'], lash: '#2a1a2a', brow: '#b8b8d8' },
     faceDefault: { eyes: 'open', mouth: 'flat', brows: 'normal', blush: 0.3 },
+    // 見た目 2：月のうさぎの冷たい白を保つ。光の色み（暖色のキー光）を半分にして少し青みに、髪・毛・衣の陰は藤色寄りに、線も冷たく。
+    // 白が灰色に沈まないよう、明るさも少し上げる。標準の値のままだと、銀の髪と白い衣がベージュに寄った
+    // （暖かさを外すだけではまだクリーム色、青みを強めると灰色に見えた）
+    look2: {
+      chroma: 0.5,
+      warm: [0.93, 0.96, 1],
+      gain: 0.96,
+      tint: { hair: [0.74, 0.74, 0.9], fur: [0.76, 0.74, 0.9], cloth: [0.8, 0.78, 0.92] },
+      shine: { mix: 0.9 },
+      line: { mul: [0.3, 0.28, 0.38] },
+    },
   },
 };
